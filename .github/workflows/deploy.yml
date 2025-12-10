@@ -1,0 +1,46 @@
+name: Deploy to Cluster
+on:
+  # push:
+  #   branches: [ main ]
+  #   paths-ignore:
+  #     - 'k8s-nginx-demo/k8s/base/**'  
+  workflow_dispatch:
+  
+env:
+  # AWS region for ECR
+  AWS_REGION: ap-southeast-1
+  AWS_IAM_ROLE: arn:aws:iam::xxxxxx:role/github-cicd
+
+permissions:
+      id-token: write   # This is required for requesting the JWT
+      contents: read  
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_IAM_ROLE }} #change to reflect your IAM role’s ARN
+          role-session-name: GitHub_to_AWS_via_FederatedOIDC
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Kustomize
+        run: |
+          curl -sSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+          chmod +x kustomize
+          mv kustomize /usr/local/bin/
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Update kubeconfig
+        run: aws eks update-kubeconfig --name ${{ secrets.EKS_CLUSTER_NAME }} --region ${{ env.AWS_REGION }}
+
+      - name: Deploy/Update Microservice on EKS
+        run: |
+          kubectl apply -k k8s-nginx-demo/k8s/overlays/prod
